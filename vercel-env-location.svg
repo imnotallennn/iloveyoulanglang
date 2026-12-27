@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="250" viewBox="0 0 1100 250">
+ <defs><marker id="arrow" markerWidth="12" markerHeight="12" refX="9" refY="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#ff365f"/></marker></defs>
+ <rect width="1100" height="250" rx="14" fill="#f3f5f7"/>
+ <rect width="1100" height="45" rx="14" fill="#202124"/><rect y="32" width="1100" height="13" fill="#202124"/>
+ <circle cx="28" cy="23" r="7" fill="#ff605c"/><circle cx="52" cy="23" r="7" fill="#ffbd44"/><circle cx="76" cy="23" r="7" fill="#00ca4e"/>
+ <rect x="130" y="9" width="840" height="29" rx="14" fill="#34363a"/><text x="155" y="29" fill="#e9edf2" font-family="Arial" font-size="15">vercel.com/allencorp/iloveyoulanglang/settings/environment-variables</text>
+ <rect x="145" y="73" width="810" height="122" rx="13" fill="#fff" stroke="#cdd2d8" stroke-width="2"/>
+ <text x="178" y="112" fill="#202124" font-family="Arial" font-size="22" font-weight="700">Environment Variables</text>
+ <text x="178" y="145" fill="#59636e" font-family="Arial" font-size="16">Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY here</text>
+ <rect x="785" y="157" width="140" height="30" rx="6" fill="#111"/><text x="813" y="178" fill="#fff" font-family="Arial" font-size="14">Add Variable</text>
+ <path d="M650 223 C610 203 480 176 360 148" fill="none" stroke="#ff365f" stroke-width="6" marker-end="url(#arrow)"/>
+ <text x="665" y="225" fill="#d51b42" font-family="Arial" font-size="20" font-weight="700">Open the direct link in your browser</text>
+</svg>
