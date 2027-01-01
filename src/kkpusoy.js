@@ -19,17 +19,46 @@ export function scoreHand(cards) {
   if (straight) return result(4, [wheel ? 5 : unique[0]], 'Straight');
   if (count(0) === 3) return result(3, groups, 'Three of a kind');
   if (count(0) === 2 && count(1) === 2) return result(2, groups, 'Two pairs');
-  if (count(0) === 2) return result(1, groups, 'Pair');
+  if (count(0) === 2) return result(1, groups, 'One pair');
   return result(0, ranks, 'High card');
 }
 
 export function compareHands(a, b) {
-  const x = scoreHand(a), y = scoreHand(b);
+  return compareScores(scoreHand(a), scoreHand(b));
+}
+
+function compareScores(x, y) {
   if (x.value !== y.value) return Math.sign(x.value - y.value);
   for (let i = 0; i < Math.max(x.tie.length, y.tie.length); i++) {
     if ((x.tie[i] || 0) !== (y.tie[i] || 0)) return Math.sign((x.tie[i] || 0) - (y.tie[i] || 0));
   }
   return 0;
+}
+
+// Search all legal 3/5/5 splits. Prefer the strongest front, then middle,
+// then back, while keeping the rows in order.
+export function bestLayout(cards) {
+  if (cards.length !== 13) return { front: [], middle: [], back: [] };
+  const full = (1 << 13) - 1, three = [], five = [];
+  for (let mask = 1; mask <= full; mask++) {
+    const indices = [];
+    for (let i = 0; i < 13; i++) if (mask & (1 << i)) indices.push(i);
+    if (indices.length !== 3 && indices.length !== 5) continue;
+    const entry = { mask, indices, score: scoreHand(indices.map(i => cards[i])) };
+    (indices.length === 3 ? three : five).push(entry);
+  }
+  const fiveByMask = new Map(five.map(entry => [entry.mask, entry]));
+  let best = null;
+  for (const front of three) for (const middle of five) {
+    if (front.mask & middle.mask) continue;
+    const back = fiveByMask.get(full ^ front.mask ^ middle.mask);
+    if (!back || compareScores(middle.score, front.score) < 0 || compareScores(back.score, middle.score) < 0) continue;
+    if (!best || compareScores(front.score, best.front.score) > 0 ||
+      (compareScores(front.score, best.front.score) === 0 && compareScores(middle.score, best.middle.score) > 0) ||
+      (compareScores(front.score, best.front.score) === 0 && compareScores(middle.score, best.middle.score) === 0 && compareScores(back.score, best.back.score) > 0)) best = { front, middle, back };
+  }
+  if (!best) return { front: [], middle: [], back: [] };
+  return Object.fromEntries(Object.entries(best).map(([row, entry]) => [row, entry.indices.map(i => cards[i].id)]));
 }
 
 export function rowCards(game, seat, row) {
