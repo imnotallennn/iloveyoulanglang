@@ -35,30 +35,9 @@ function compareScores(x, y) {
   return 0;
 }
 
-// Search all legal 3/5/5 splits. Prefer the strongest front, then middle,
-// then back, while keeping the rows in order.
-export function bestLayout(cards) {
-  if (cards.length !== 13) return { front: [], middle: [], back: [] };
-  const full = (1 << 13) - 1, three = [], five = [];
-  for (let mask = 1; mask <= full; mask++) {
-    const indices = [];
-    for (let i = 0; i < 13; i++) if (mask & (1 << i)) indices.push(i);
-    if (indices.length !== 3 && indices.length !== 5) continue;
-    const entry = { mask, indices, score: scoreHand(indices.map(i => cards[i])) };
-    (indices.length === 3 ? three : five).push(entry);
-  }
-  const fiveByMask = new Map(five.map(entry => [entry.mask, entry]));
-  let best = null;
-  for (const front of three) for (const middle of five) {
-    if (front.mask & middle.mask) continue;
-    const back = fiveByMask.get(full ^ front.mask ^ middle.mask);
-    if (!back || compareScores(middle.score, front.score) < 0 || compareScores(back.score, middle.score) < 0) continue;
-    if (!best || compareScores(front.score, best.front.score) > 0 ||
-      (compareScores(front.score, best.front.score) === 0 && compareScores(middle.score, best.middle.score) > 0) ||
-      (compareScores(front.score, best.front.score) === 0 && compareScores(middle.score, best.middle.score) === 0 && compareScores(back.score, best.back.score) > 0)) best = { front, middle, back };
-  }
-  if (!best) return { front: [], middle: [], back: [] };
-  return Object.fromEntries(Object.entries(best).map(([row, entry]) => [row, entry.indices.map(i => cards[i].id)]));
+// The deck is already shuffled. Keep its order so players can arrange it themselves.
+export function dealtLayout(cards) {
+  return { front: cards.slice(0, 3).map(c => c.id), middle: cards.slice(3, 8).map(c => c.id), back: cards.slice(8, 13).map(c => c.id) };
 }
 
 export function rowCards(game, seat, row) {
@@ -66,11 +45,22 @@ export function rowCards(game, seat, row) {
   return (game?.layouts?.[seat]?.[row] || []).map(id => cards.find(c => c.id === id)).filter(Boolean);
 }
 
+export function isMisSet(game, seat) {
+  const front = rowCards(game, seat, 'front'), middle = rowCards(game, seat, 'middle'), back = rowCards(game, seat, 'back');
+  return front.length === 3 && middle.length === 5 && back.length === 5 &&
+    (compareHands(middle, front) < 0 || compareHands(back, middle) < 0);
+}
+
 // Results always use the admin's perspective so both devices agree.
 export function scoreRound(game) {
-  if (!game?.submitted?.admin || !game?.submitted?.join) return null;
-  const foul = seat => compareHands(rowCards(game, seat, 'middle'), rowCards(game, seat, 'front')) < 0 || compareHands(rowCards(game, seat, 'back'), rowCards(game, seat, 'middle')) < 0;
-  const fouls = { admin: foul('admin'), join: foul('join') };
+  const adminSubmitted = !!game?.submitted?.admin, joinSubmitted = !!game?.submitted?.join;
+  if (!adminSubmitted && !joinSubmitted) return null;
+  if (!(adminSubmitted && joinSubmitted)) {
+    const fouls = { admin: adminSubmitted && isMisSet(game, 'admin'), join: joinSubmitted && isMisSet(game, 'join') };
+    if (!fouls.admin && !fouls.join) return null;
+    return { game: game.gameNumber || 1, round: game.round, winner: fouls.admin ? 'join' : 'admin', rows: [], fouls };
+  }
+  const fouls = { admin: isMisSet(game, 'admin'), join: isMisSet(game, 'join') };
   const rows = ROWS.map(row => {
     const admin = rowCards(game, 'admin', row), join = rowCards(game, 'join', row);
     const comparison = compareHands(admin, join);

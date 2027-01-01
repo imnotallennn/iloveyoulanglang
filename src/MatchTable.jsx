@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { ChevronRight, Heart, UsersRound } from 'lucide-react';
 import { supabase } from './supabase.js';
-import { ROWS, bestLayout, scoreHand, scoreRound, scoreGame, rowCards } from './kkpusoy.js';
+import { ROWS, dealtLayout, isMisSet, scoreHand, scoreRound, scoreGame, rowCards } from './kkpusoy.js';
 
 const rowNames = { front: 'Front', middle: 'Middle', back: 'Back' };
 const limits = { front: 3, middle: 5, back: 5 };
@@ -25,13 +25,18 @@ export default function MatchTable({ session, room, bothOnline, onHome, onRoomUp
   const game = room?.game_state || null, role = session.role;
   const gameNumber = game?.gameNumber || 1, totalGames = game?.totalGames || 1;
   const hand = game?.hands?.[role] || [], layout = game?.layouts?.[role] || { front: [], middle: [], back: [] };
-  const submitted = game?.submitted || {}, revealed = !!submitted.admin && !!submitted.join;
+  const submitted = game?.submitted || {};
+  const earlyMisSet = !(submitted.admin && submitted.join) &&
+    ((!!submitted.admin && isMisSet(game, 'admin')) || (!!submitted.join && isMisSet(game, 'join')));
+  const revealed = (!!submitted.admin && !!submitted.join) || earlyMisSet;
   const [busy, setBusy] = useState(false), [message, setMessage] = useState('');
   const [stage, setStage] = useState(0), [canAdvance, setCanAdvance] = useState(false);
   const [chosenGames, setChosenGames] = useState(5), [newMatch, setNewMatch] = useState(false);
   const [shuffling, setShuffling] = useState(false), [guide, setGuide] = useState(false);
+  const [picked, setPicked] = useState(null);
   const shuffleKey = game ? `${gameNumber}-${game.round}` : '';
   useEffect(() => {
+    setPicked(null);
     if (!shuffleKey || submitted[role] || revealed) { setShuffling(false); return; }
     setShuffling(true);
     const timer = setTimeout(() => setShuffling(false), 1700);
@@ -41,12 +46,13 @@ export default function MatchTable({ session, room, bothOnline, onHome, onRoomUp
   useEffect(() => {
     setStage(0); setCanAdvance(false);
     if (!revealKey) return;
-    const timers = [1, 2, 3, 4].map((s) => setTimeout(() => setStage(s), [0, 1200, 3200, 5200, 7300][s]));
-    timers.push(setTimeout(() => setCanAdvance(true), 10500));
+    const timers = earlyMisSet ? [setTimeout(() => setStage(4), 1200)] : [1, 2, 3, 4].map((s) => setTimeout(() => setStage(s), [0, 1200, 3200, 5200, 7300][s]));
+    timers.push(setTimeout(() => setCanAdvance(true), earlyMisSet ? 6500 : 10500));
     return () => timers.forEach(clearTimeout);
   }, [revealKey, gameNumber, game?.round]);
 
   const prepared = ROWS.every(row => (layout[row] || []).length === limits[row]);
+  const misSet = prepared && isMisSet(game, role);
   const current = scoreRound(game), history = game?.history || [];
   const rounds = current && stage >= 4 ? [...history, current] : history;
   const completed = Array.from({ length: totalGames }, (_, i) => {
@@ -72,16 +78,24 @@ export default function MatchTable({ session, room, bothOnline, onHome, onRoomUp
     const nextGame = fresh ? 1 : game.round === 1 ? gameNumber : gameNumber + 1;
     const nextRound = fresh || game.round === 2 ? 1 : 2;
     const dealt = dealGame(nextRound);
-    const next = { ...dealt, layouts: { admin: bestLayout(dealt.hands.admin), join: bestLayout(dealt.hands.join) }, gameNumber: nextGame, totalGames: fresh ? chosenGames : totalGames, history: fresh ? [] : [...history, current] };
+    const next = { ...dealt, layouts: { admin: dealtLayout(dealt.hands.admin), join: dealtLayout(dealt.hands.join) }, gameNumber: nextGame, totalGames: fresh ? chosenGames : totalGames, history: fresh ? [] : [...history, current] };
     if (await call('start_couple_game', { p_code: session.roomCode, p_role: role, p_game: next })) setNewMatch(false);
   }
 
   async function prepare() {
-    const next = bestLayout(hand);
+    const next = dealtLayout(hand);
     if (ROWS.some(row => next[row].length !== limits[row])) { setMessage('Could not prepare this hand. Deal a new match.'); return; }
     if (await call('save_couple_layout', { p_code: session.roomCode, p_role: role, p_layout: next })) {
       setShuffling(true); setTimeout(() => setShuffling(false), 1700);
     }
+  }
+
+  async function selectCard(id) {
+    if (busy || submitted[role]) return;
+    if (!picked) { setPicked(id); return; }
+    if (picked === id) { setPicked(null); return; }
+    const next = Object.fromEntries(ROWS.map(row => [row, (layout[row] || []).map(cardId => cardId === picked ? id : cardId === id ? picked : cardId)]));
+    if (await call('save_couple_layout', { p_code: session.roomCode, p_role: role, p_layout: next })) setPicked(null);
   }
 
   async function submit() { await call('submit_couple_hand', { p_code: session.roomCode, p_role: role }); }
@@ -98,15 +112,16 @@ export default function MatchTable({ session, room, bothOnline, onHome, onRoomUp
     </div> : <>
       <div className="match-score"><div><small>GAME</small><strong>{gameNumber} / {totalGames}</strong></div><div><small>ROUND</small><strong>{game.round} / 2</strong></div><div><small>GAMES WON</small><strong>{role === 'admin' ? tally.admin : tally.join} you · {role === 'admin' ? tally.join : tally.admin} partner</strong></div><div><small>TIES</small><strong>{completed.filter(g => g.winner === 'tie').length}</strong></div></div>
       {!revealed ? <>
-        <div className="round-status"><span>YOUR AUTOMATIC HAND</span><span>{submitted[role] ? 'Submitted · waiting for partner' : 'Ready to submit'}</span></div>
+        <div className="round-status"><span>ARRANGE YOUR HAND</span><span>{submitted[role] ? 'Submitted · waiting for partner' : picked ? 'Tap another card to swap' : 'Take your time'}</span></div>
         {shuffling ? <div className="shuffle-stage" aria-live="polite"><div className="shuffle-stack">{[0,1,2,3,4].map(i => <span key={i} style={{'--i':i}}>♥</span>)}</div><strong>Shuffling your cards…</strong></div> : prepared ?
-          <div className="auto-board">{ROWS.map(row => {const cards = rowCards(game, role, row);return <div className="auto-row" key={row}><div className="auto-row-head"><strong>{rowNames[row]} · {limits[row]} cards</strong><RankBadge name={scoreHand(cards).name}/></div><div className="auto-cards">{cards.map(card => <PlayingCard key={card.id} card={card}/>)}</div></div>})}<small>Cards are sorted automatically into the strongest legal front, middle and back rows.</small></div> :
-          <div className="deal-panel"><h2>Prepare this hand</h2><p>This hand was dealt before automatic sorting was added.</p><button className="primary" disabled={busy} onClick={prepare}>Sort my hand</button></div>}
+          <div className="auto-board">{ROWS.map(row => {const cards = rowCards(game, role, row);return <div className="auto-row" key={row}><div className="auto-row-head"><strong>{rowNames[row]} · {limits[row]} cards</strong><RankBadge name={scoreHand(cards).name}/></div><div className="auto-cards">{cards.map(card => <PlayingCard key={card.id} card={card} selected={picked === card.id} onClick={!submitted[role] && !busy ? () => selectCard(card.id) : undefined}/>)}</div></div>})}<small>Tap one card, then another to swap them. Tap the selected card again to cancel.</small></div> :
+          <div className="deal-panel"><h2>Prepare this hand</h2><p>Place this hand into random starting rows to begin swapping.</p><button className="primary" disabled={busy} onClick={prepare}>Start arranging</button></div>}
+        {misSet && !submitted[role] && <div className="mis-set-warning" role="status"><strong>Mis set</strong><span>Your back must be at least as strong as your middle, and your middle at least as strong as your front. Submitting now gives the round to your partner.</span></div>}
         <div className="game-controls">{submitted[role] ? <span>Hand submitted. Waiting for your partner…</span> : <button className="primary" disabled={busy || shuffling || !prepared} onClick={submit}>Submit my hand</button>}</div>
       </> : <div className="showdown" aria-live="polite">
         {stage === 0 && <div className="fight-title">Fight! <span>♥</span></div>}
-        {ROWS.map((row, i) => stage > i && <div className="reveal-row" key={row}><div className="reveal-heading"><strong>{rowNames[row]} row</strong><span>{who(current.rows[i].winner, role)}</span></div><div className="reveal-players">{[role, role === 'admin' ? 'join' : 'admin'].map((seat, j) => <div className="reveal-hand" key={seat}><small>{j ? 'Partner' : 'You'}</small><RankBadge name={scoreHand(rowCards(game, seat, row)).name}/><div>{rowCards(game, seat, row).map(card => <PlayingCard key={card.id} card={card}/>)}</div></div>)}</div></div>)}
-        {stage >= 4 && current && <div className="result-panel result-appear"><h2>{who(current.winner, role)} this round!</h2>{(current.fouls.admin || current.fouls.join) && <p>{current.fouls.admin && current.fouls.join ? 'Both hands foul.' : `${current.fouls[role] ? 'Your' : 'Your partner’s'} rows are out of order.`}</p>}
+        {!earlyMisSet && ROWS.map((row, i) => stage > i && <div className="reveal-row" key={row}><div className="reveal-heading"><strong>{rowNames[row]} row</strong><span>{who(current.rows[i].winner, role)}</span></div><div className="reveal-players">{[role, role === 'admin' ? 'join' : 'admin'].map((seat, j) => <div className="reveal-hand" key={seat}><small>{j ? 'Partner' : 'You'}</small><RankBadge name={scoreHand(rowCards(game, seat, row)).name}/><div>{rowCards(game, seat, row).map(card => <PlayingCard key={card.id} card={card}/>)}</div></div>)}</div></div>)}
+        {stage >= 4 && current && <div className="result-panel result-appear"><h2>{current.fouls.admin || current.fouls.join ? `Mis set · ${who(current.winner, role)}` : `${who(current.winner, role)} this round!`}</h2>{(current.fouls.admin || current.fouls.join) && <p>{current.fouls.admin && current.fouls.join ? 'Both hands are mis set. This round is a tie.' : `${current.fouls[role] ? 'Your' : 'Your partner’s'} hand is mis set. The other player wins the round.`}</p>}
           {game.round === 2 && gameResult && <><strong>Game {gameNumber} · {who(gameResult.winner, role)}</strong><p>{role === 'admin' ? gameResult.admin : gameResult.join} round wins for you · {role === 'admin' ? gameResult.join : gameResult.admin} for your partner</p></>}
           {matchDone && <h2>Match complete · {who(tally.winner, role)}</h2>}
         </div>}
